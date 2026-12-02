@@ -383,15 +383,18 @@ function PrRow({
     .map((request) => request.teamSlug)
     .filter((slug): slug is string => slug !== null)
     .map((slug) => slug.split("/").pop() ?? slug);
-  // An archived thread cannot be worked in until BB can unarchive it, so a
-  // review stranded in one reads as no review at all: the action is a new one.
-  const hasReview = pr.reviewStatus !== "none" && !pr.reviewThreadArchived;
+  // "Open review" goes to the review's thread, so it is offered only when there
+  // is one to work in. A review whose thread never started (the spawn failed)
+  // has nothing to open, and an archived thread cannot be worked in until BB
+  // can unarchive it; both read as no review at all: the action is a new one.
+  const hasReview = pr.reviewThreadId !== null && !pr.reviewThreadArchived;
   const archivedThread = pr.reviewThreadArchived ? pr.reviewThreadId : null;
   // Starting leaves you on the list, so the row is what says it is happening.
-  // It holds until the list comes back with the review on it, or a second
-  // press in that gap would spend a second agent run.
+  // It holds until the list comes back with the review's thread on it, or a
+  // second press in that gap would spend a second agent run. A queued review
+  // is one whose thread is being started right now, from here or elsewhere.
   const [startRequested, setStartRequested] = useState(false);
-  const isStarting = startRequested && !hasReview;
+  const isStarting = (startRequested || pr.reviewStatus === "queued") && !hasReview;
   const start = () => {
     setStartRequested(true);
     onStart().catch((cause: unknown) => {
