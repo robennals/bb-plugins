@@ -52,6 +52,7 @@ interface SpawnRecord {
   model: string | null;
   reasoningLevel: string | null;
   serviceTier: string | null;
+  environment: unknown;
 }
 
 /**
@@ -88,6 +89,8 @@ async function makeHost(
     archiveError?: string;
     /** How many leading `tabs.update` calls reject with a revision conflict. */
     tabUpdateConflicts?: number;
+    /** A local checkout of the repo that BB lists as the project's source. */
+    projectSource?: string;
   } = {},
 ) {
   const calls: ShellCall[] = [];
@@ -152,6 +155,13 @@ async function makeHost(
         "utf8",
       ).toString("base64"),
     }),
+    ...(options.projectSource === undefined
+      ? {}
+      : {
+          [`-C ${options.projectSource} remote get-url origin`]: "git@github.com:acme/app.git\n",
+          [`-C ${options.projectSource} fetch`]: "",
+          [`-C ${options.projectSource} cat-file`]: "",
+        }),
     ...options.ghOverrides,
   };
 
@@ -166,7 +176,19 @@ async function makeHost(
     sdk: {
       projects: {
         list: async () =>
-          options.archivedThreadIds === undefined ? [] : [{ id: "proj_test", name: "test" }],
+          options.projectSource !== undefined
+            ? [
+                {
+                  id: "proj_test",
+                  name: "test",
+                  sources: [
+                    { type: "local_path", path: options.projectSource, hostId: "host_main" },
+                  ],
+                },
+              ]
+            : options.archivedThreadIds === undefined
+              ? []
+              : [{ id: "proj_test", name: "test" }],
         defaultExecutionOptions: async () => options.projectDefaultModel ?? null,
       },
       threads: {
@@ -193,6 +215,7 @@ async function makeHost(
             model: args.model ?? null,
             reasoningLevel: args.reasoningLevel ?? null,
             serviceTier: args.serviceTier ?? null,
+            environment: args.environment ?? null,
           });
           const id = `thr_${spawned.length}`;
           tabs.set(id, { revision: 1, tabs: [] });
@@ -674,6 +697,32 @@ describe("startReview", () => {
     expect(prompt).toContain(review.findingsPath as string);
     expect(prompt).toContain("Do NOT post anything to GitHub");
     expect(spawned[0]?.projectId).toBe("proj_test");
+  });
+
+  it("runs the review in a worktree at the PR's head commit", async () => {
+    const { call, calls, spawned } = await makeHost({ projectSource: "/src/app" });
+    await call("startReview", { repo: REPO, number: 7 });
+    // refs/pull/<n>/head also covers PRs from forks, whose branch is not on origin.
+    expect(calls.map((entry) => entry.args.join(" "))).toContain(
+      "-C /src/app fetch --no-tags origin +refs/pull/7/head:refs/bb-code-review/pull/7",
+    );
+    expect(spawned[0]?.environment).toEqual({
+      type: "host",
+      hostId: "host_main",
+      workspace: { type: "managed-worktree", baseBranch: { kind: "named", name: "sha7" } },
+    });
+    expect(spawned[0]?.prompt).toContain("Your checkout is at that same head commit");
+  });
+
+  it("falls back to the project default, and says so, when the head cannot be fetched", async () => {
+    const { call, spawned } = await makeHost({
+      projectSource: "/src/app",
+      ghFailures: { "-C /src/app fetch": "Could not resolve host: github.com" },
+    });
+    const { review } = await call<{ review: ReviewDto }>("startReview", { repo: REPO, number: 7 });
+    expect(review.status).toBe("running");
+    expect(spawned[0]?.environment).toEqual({ type: "project-default" });
+    expect(spawned[0]?.prompt).toContain("Your checkout could NOT be put on that commit");
   });
 
   it("honours a per-run skill override", async () => {

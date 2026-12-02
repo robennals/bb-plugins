@@ -252,6 +252,12 @@ export interface ReviewPromptArgs {
   extraInstructions: string;
   /** Head commit the fetched diff is pinned to. */
   headSha: string;
+  /**
+   * Whether the thread's checkout was started at `headSha`. When it could not
+   * be, the checkout is on the project's default branch and the agent must
+   * not mistake it for the code under review.
+   */
+  checkoutAtHead: boolean;
 }
 
 export function buildReviewPrompt(args: ReviewPromptArgs): string {
@@ -279,8 +285,18 @@ export function buildReviewPrompt(args: ReviewPromptArgs): string {
     "large to print at once, `diff` says so and lists the files; read them one at a",
     `time with \`bb code-review diff --review ${args.reviewId} --file <path>\`.`,
     "",
-    "Read the surrounding code in the checkout too — a diff alone rarely shows whether",
-    "a change is correct.",
+    ...(args.checkoutAtHead
+      ? [
+          `Your checkout is at that same head commit, so the PR's changes are already in it.`,
+          "Read the surrounding code there too — a diff alone rarely shows whether a change",
+          "is correct.",
+        ]
+      : [
+          "Your checkout could NOT be put on that commit: it is on the project's default",
+          "branch, so it is missing this PR's changes and its line numbers differ from the",
+          "diff's. Read surrounding code there for context only, and take every line number",
+          "and snippet from the diff. Say in your summary that the checkout was not on the PR.",
+        ]),
     "",
     "## 2. Review it",
     "",
