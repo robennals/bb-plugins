@@ -243,6 +243,14 @@ running `gh` itself. Three reasons:
   line numbers in the findings match the diff the agent actually read, even if
   the PR moves underneath it.
 
+The review thread runs in **a fresh worktree at that same head commit**, so the
+code the agent reads around the diff is the code under review. The plugin
+fetches `refs/pull/<n>/head` into the project's checkout first (kept under
+`refs/bb-code-review/pull/<n>`), which also covers PRs from forks. If that
+fetch fails — offline, or the repo is only listed in settings with no local
+checkout — the thread falls back to the project's default environment, and
+its prompt tells the agent the checkout is not the PR.
+
 ```sh
 bb code-review context --review owner/repo#123 [--json]  # description, discussion, files
 bb code-review diff    --review owner/repo#123 [--file <path>]

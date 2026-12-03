@@ -215,7 +215,15 @@ describe("buildReviewPrompt", () => {
     skills: ["rob-review"],
     extraInstructions: "",
     headSha: "a804d164384ae76abbb816992b22b0fb4d7cd351",
+    checkoutAtHead: true,
   };
+
+  it("says the checkout is at the head commit only when it is", () => {
+    expect(buildReviewPrompt(base)).toContain("Your checkout is at that same head commit");
+    const offHead = buildReviewPrompt({ ...base, checkoutAtHead: false });
+    expect(offHead).not.toContain("Your checkout is at that same head commit");
+    expect(offHead).toContain("Your checkout could NOT be put on that commit");
+  });
 
   it("names the review id, path, and every skill", () => {
     const prompt = buildReviewPrompt(base);
@@ -1004,6 +1012,7 @@ describe("the comment style the prompt asks for", () => {
     skills: [],
     extraInstructions: "",
     headSha: "sha7",
+    checkoutAtHead: true,
   });
 
   it("asks for a short comment by default and a numbered path only when earned", () => {

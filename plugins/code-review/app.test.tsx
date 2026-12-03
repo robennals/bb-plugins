@@ -384,7 +384,7 @@ describe("a PR's issue list", () => {
     const slot = reviewTabWith(app, {
         rpc: rpc({
           getPullRequest: () => ({
-            pullRequest: { ...PR, reviewStatus: "none", openFindings: 0 },
+            pullRequest: { ...PR, reviewStatus: "none", openFindings: 0, reviewThreadId: null },
             review: null,
             findings: [],
             hasPendingReview: false,
@@ -1436,7 +1436,7 @@ describe("starting and opening a review from the home screen", () => {
   it("starts a review without leaving the list, and offers it from the row", async () => {
     const app = await load();
     // The server records the review and announces it, so every later list has it.
-    let pullRequest = { ...PR, reviewStatus: "none", openFindings: 0 };
+    let pullRequest: typeof PR = { ...PR, reviewStatus: "none", openFindings: 0, reviewThreadId: null };
     const slot = home(app, {
       listPullRequests: () => ({ stacks: [], stackmates: [], pullRequests: [pullRequest] }),
       startReview: () => {
@@ -1471,7 +1471,7 @@ describe("starting and opening a review from the home screen", () => {
     const app = await load();
     const slot = home(app, {
       listPullRequests: () => ({
-        stacks: [], stackmates: [], pullRequests: [{ ...PR, reviewStatus: "none", openFindings: 0 }],
+        stacks: [], stackmates: [], pullRequests: [{ ...PR, reviewStatus: "none", openFindings: 0, reviewThreadId: null }],
       }),
       startReview: () => {
         throw new Error("GitHub is not reachable");
@@ -1485,6 +1485,27 @@ describe("starting and opening a review from the home screen", () => {
       expect(slot.getByText("Start review").closest("button")).toHaveProperty("disabled", false);
     });
     expect(slot.inspection.navigateCalls).toEqual([]);
+    slot.lifecycle.unmount();
+  });
+
+  // A failed spawn leaves a review row with no thread. "Open review" would
+  // have nothing to open, so the row has to offer a fresh start instead.
+  it("offers Start review when a failed review never got a thread", async () => {
+    const app = await load();
+    const slot = home(app, {
+      listPullRequests: () => ({
+        stacks: [],
+        stackmates: [],
+        pullRequests: [{ ...PR, reviewStatus: "failed", reviewThreadId: null, openFindings: 0 }],
+      }),
+      startReview: () => ({ review: REVIEW }),
+    });
+    fireEvent.click(await slot.findByText("Start review"));
+    expect(slot.queryByText("Open review")).toBeNull();
+    await waitFor(() => {
+      expect(slot.inspection.rpcCalls.some((entry) => entry.method === "startReview")).toBe(true);
+    });
+    expect(slot.inspection.rpcCalls.some((entry) => entry.method === "openReview")).toBe(false);
     slot.lifecycle.unmount();
   });
 

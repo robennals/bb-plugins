@@ -514,6 +514,11 @@ function run(
   });
 }
 
+/** Where `threads.spawn` starts a thread; the SDK does not export the type. */
+type CreateThreadEnvironmentArgs = NonNullable<
+  Parameters<BbPluginApi["sdk"]["threads"]["spawn"]>[0]["environment"]
+>;
+
 function reviewIdFor(repo: string, number: number): string {
   return `${repo}#${number}`;
 }
@@ -1152,6 +1157,12 @@ export default async function plugin(bb: BbPluginApi, deps: PluginDependencies =
   interface RepoInfo {
     repo: string;
     projectId: string | null;
+    /**
+     * The project's checkout whose origin is this repo, and the machine it is
+     * on: a review fetches the pull request's head there before starting its
+     * thread on that machine. Null for a repo listed only in settings.
+     */
+    source: { path: string; hostId: string } | null;
   }
 
   let repoCache: { repos: RepoInfo[]; at: number } | null = null;
@@ -1174,7 +1185,11 @@ export default async function plugin(bb: BbPluginApi, deps: PluginDependencies =
             );
             const repo = parseGithubRemote(stdout);
             if (repo !== null && !byRepo.has(repo)) {
-              byRepo.set(repo, { repo, projectId: project.id });
+              byRepo.set(repo, {
+                repo,
+                projectId: project.id,
+                source: { path: source.path, hostId: source.hostId },
+              });
             }
           } catch {
             // not a git checkout, or no origin — skip it
@@ -1185,7 +1200,7 @@ export default async function plugin(bb: BbPluginApi, deps: PluginDependencies =
       bb.log.warn(`project discovery failed: ${String(error)}`);
     }
     for (const repo of parseRepoList((await settings.get()).repos ?? "")) {
-      if (!byRepo.has(repo)) byRepo.set(repo, { repo, projectId: null });
+      if (!byRepo.has(repo)) byRepo.set(repo, { repo, projectId: null, source: null });
     }
     const repos = [...byRepo.values()].sort((a, b) => a.repo.localeCompare(b.repo));
     repoCache = { repos, at: Date.now() };
@@ -1201,6 +1216,56 @@ export default async function plugin(bb: BbPluginApi, deps: PluginDependencies =
       `No BB project is attached to ${repo}. Create a project whose checkout has that ` +
         "origin remote, or set the plugin's default project setting.",
     );
+  }
+
+  /**
+   * Where a review thread runs: a fresh worktree at the pull request's head
+   * commit, so the code the agent reads around the diff is the code under
+   * review. Without this BB starts the thread on the project's default branch,
+   * where the change is missing and line numbers drift from the diff's.
+   *
+   * The commit is fetched here rather than by the agent because the agent's
+   * sandbox may have no network or git credentials. `refs/pull/<n>/head`
+   * also covers pull requests from forks, whose branch is not on origin. The
+   * fetched ref is kept under its own namespace so git does not garbage-collect
+   * the commit while the review is open.
+   *
+   * Returns null when the commit cannot be fetched (no local checkout of the
+   * repo, offline, force-pushed past the snapshot); the review then runs on
+   * the project default and its prompt says so.
+   */
+  async function prHeadEnvironment(
+    repo: string,
+    number: number,
+    headSha: string,
+  ): Promise<CreateThreadEnvironmentArgs | null> {
+    const source = (await discoverRepos()).find((info) => info.repo === repo)?.source;
+    if (source == null || headSha === "") return null;
+    const sourcePath = source.path;
+    try {
+      await runCommand(
+        "git",
+        [
+          "-C", sourcePath,
+          "fetch", "--no-tags", "origin",
+          `+refs/pull/${number}/head:refs/bb-code-review/pull/${number}`,
+        ],
+        120_000,
+      );
+      await runCommand("git", ["-C", sourcePath, "cat-file", "-e", `${headSha}^{commit}`], 5_000);
+    } catch (error) {
+      bb.log.warn(`could not fetch ${repo}#${number} at ${headSha}: ${String(error)}`);
+      return null;
+    }
+    // BB passes a base that is not a branch name through to git as given, so
+    // the worktree starts at exactly the commit the diff is pinned to.
+    // The SDK types hostId as optional, but BB refuses a managed worktree
+    // without one.
+    return {
+      type: "host",
+      hostId: source.hostId,
+      workspace: { type: "managed-worktree", baseBranch: { kind: "named", name: headSha } },
+    };
   }
 
   // -------------------------------------------------------------------------
@@ -1533,6 +1598,7 @@ interface ContextRow {
     announce();
 
     const projectId = await resolveProjectId(repo);
+    const environment = await prHeadEnvironment(repo, number, snapshot.headSha);
     const prompt = buildReviewPrompt({
       repo,
       number,
@@ -1542,11 +1608,12 @@ interface ContextRow {
       skills,
       extraInstructions: config.reviewInstructions ?? "",
       headSha: snapshot.headSha,
+      checkoutAtHead: environment !== null,
     });
     try {
       const thread = await bb.sdk.threads.spawn({
         projectId,
-        environment: { type: "project-default" },
+        environment: environment ?? { type: "project-default" },
         // The repo is already the thread's project, so the title spends its
         // first characters on what tells one review thread apart from the next.
         title: `Review #${number} - ${title}`.slice(0, 120),
