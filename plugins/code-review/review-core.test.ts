@@ -283,14 +283,24 @@ describe("buildReviewPrompt", () => {
 
 describe("parseStackEntries", () => {
   it("reads each stacked pull request's stack and position, and skips the rest", () => {
-    const raw = JSON.stringify({
+    const raw = JSON.stringify([{
       data: { repository: { pullRequests: { nodes: [
         { number: 4, stack: { number: 9 }, stackEntry: { position: 1 } },
         { number: 5, stack: null, stackEntry: null },
         null,
       ] } } },
-    });
+    }]);
     expect([...parseStackEntries(raw)]).toEqual([[4, { number: 9, position: 1 }]]);
+  });
+
+  it("reads every page, so stacks past the first 100 open pull requests are kept", () => {
+    const page = (number: number) => ({
+      data: { repository: { pullRequests: { nodes: [
+        { number, stack: { number: 9 }, stackEntry: { position: 1 } },
+      ] } } },
+    });
+    const raw = JSON.stringify([page(200), page(50)]);
+    expect([...parseStackEntries(raw).keys()]).toEqual([200, 50]);
   });
 });
 

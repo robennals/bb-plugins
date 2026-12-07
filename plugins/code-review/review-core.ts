@@ -740,10 +740,12 @@ interface GhPullRequest {
 }
 
 /**
- * `gh pr list` page size. Named because a caller has to be able to tell a
- * pull request that closed from one that is past the end of the page.
+ * Most open pull requests `gh pr list` returns. It lists newest first, so a
+ * limit below a repo's open count silently drops its oldest pull requests —
+ * including ones still waiting on your review. gh pages through GitHub's
+ * 100-per-request cap itself, so this is set well above any repo's open count.
  */
-export const PR_LIST_LIMIT = 100;
+export const PR_LIST_LIMIT = 2000;
 
 /** The `--json` field list `parsePullRequests` expects. */
 export const PR_JSON_FIELDS = [
@@ -804,13 +806,15 @@ export function parsePullRequests(raw: string, repo: string): PullRequest[] {
 
 /**
  * GitHub's stack membership for a repo's open pull requests, which `gh pr
- * list --json` has no field for. Takes `owner` and `name` variables. Asks for
- * as many as `gh pr list` lists, so every listed pull request is covered.
+ * list --json` has no field for. Takes `owner` and `name` variables. GraphQL
+ * returns at most 100 per page, so run it with `gh api --paginate --slurp`,
+ * which fills in `$endCursor` and covers every open pull request.
  */
-export const OPEN_PR_STACKS_QUERY = `query OpenPullRequestStacks($owner:String!,$name:String!){
+export const OPEN_PR_STACKS_QUERY = `query OpenPullRequestStacks($owner:String!,$name:String!,$endCursor:String){
   repository(owner:$owner,name:$name){
-    pullRequests(states:OPEN,first:${PR_LIST_LIMIT},orderBy:{field:CREATED_AT,direction:DESC}){
+    pullRequests(states:OPEN,first:100,after:$endCursor,orderBy:{field:CREATED_AT,direction:DESC}){
       nodes{number stack{number} stackEntry{position}}
+      pageInfo{hasNextPage endCursor}
     }
   }
 }`;
@@ -829,9 +833,13 @@ const openPrStacksResponseSchema = z.object({
   }),
 });
 
-/** Each stacked pull request's place in its GitHub stack, by its number. */
+/**
+ * Each stacked pull request's place in its GitHub stack, by its number. Takes
+ * `gh api --paginate --slurp` output: an array holding one response per page.
+ */
 export function parseStackEntries(raw: string): Map<number, StackEntry> {
-  const { nodes } = openPrStacksResponseSchema.parse(JSON.parse(raw)).data.repository.pullRequests;
+  const pages = z.array(openPrStacksResponseSchema).parse(JSON.parse(raw));
+  const nodes = pages.flatMap((page) => page.data.repository.pullRequests.nodes);
   const entries = new Map<number, StackEntry>();
   for (const node of nodes) {
     if (node?.stack != null && node.stackEntry !== null) {
