@@ -1328,7 +1328,7 @@ export default async function plugin(bb: BbPluginApi, deps: PluginDependencies =
     try {
       const raw = await gh(
         ["api", "graphql", "-f", `query=${OPEN_PR_STACKS_QUERY}`,
-         "-f", `owner=${owner}`, "-f", `name=${name}`],
+         "-f", `owner=${owner}`, "-f", `name=${name}`, "--paginate", "--slurp"],
         30_000,
       );
       return parseStackEntries(raw);

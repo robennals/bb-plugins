@@ -137,9 +137,9 @@ async function makeHost(
     // `gh api graphql`; key them by the operation so they can differ.
     "api graphql -f query=query": "",
     // GitHub's stacks for the PR list. None by default, so lists group by branch.
-    "api graphql -f query=query OpenPullRequestStacks": JSON.stringify({
+    "api graphql -f query=query OpenPullRequestStacks": JSON.stringify([{
       data: { repository: { pullRequests: { nodes: [] } } },
-    }),
+    }]),
     "api graphql -f query=mutation": JSON.stringify({
       data: {
         addPullRequestReviewThread: {
@@ -504,12 +504,15 @@ describe("listPullRequests", () => {
       const { call } = await makeHost({
         prs: [upper, lower],
         ghOverrides: {
-          [STACKS_QUERY]: JSON.stringify({
-            data: { repository: { pullRequests: { nodes: [
+          // Two pages, as `gh api --paginate --slurp` returns a long list.
+          [STACKS_QUERY]: JSON.stringify([
+            { data: { repository: { pullRequests: { nodes: [
               { number: 5, stack: { number: 1 }, stackEntry: { position: 2 } },
+            ] } } } },
+            { data: { repository: { pullRequests: { nodes: [
               { number: 4, stack: { number: 1 }, stackEntry: { position: 1 } },
-            ] } } },
-          }),
+            ] } } } },
+          ]),
         },
       });
       const result = await list(call, { kind: "all" });
