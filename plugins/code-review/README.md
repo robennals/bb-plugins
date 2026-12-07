@@ -62,7 +62,7 @@ the rows running from the top of the stack down.
   stacks made by other tools show. If GitHub's stack data cannot be read, the
   list still loads and groups by branch alone.
 - **Filters hide part of a stack, not the stack.** Stacks are worked out from
-  every open pull request, so a filter such as **Asked me** shows only the
+  every open pull request, so a filter such as **Asked me** (or a search) shows only the
   members it picks. The rest fold into a "*N* more in this stack" row that
   brings them back, dimmed so the ones you were asked about stand out.
 - **A stack sorts as a unit**, at the place of its most recently updated
@@ -224,6 +224,13 @@ them itself, so the two are separate:
 - **Asked my team** — a request naming one of your teams, with a picker to
   narrow to a specific one.
 - **All open** — every open PR in the repo.
+
+A search box above the list narrows whichever of these you are on, the same
+way the PR manager plugin's search does: every word you type has to appear in
+the pull request's title, `owner/repo#number`, author, head or base branch,
+labels, or the people and teams asked to review it. Case does not matter, and
+each extra word narrows the list further. Search folds stacks the same way a
+filter does.
 
 ## The review agent never touches GitHub
 

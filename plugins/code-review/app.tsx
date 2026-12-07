@@ -27,6 +27,7 @@ import type { FindingDto, PullRequestDto, QuestionDto, ReviewDto, rpcContract } 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Icon, type IconName } from "@/components/ui/icon";
+import { Input } from "@/components/ui/input";
 import {
   Select,
   SelectContent,
@@ -38,6 +39,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
+import { searchPullRequests } from "./pr-search";
 
 const PANEL_ID = "code-review";
 /** Panel position only; the broad "changed" signal is for review data. */
@@ -606,6 +608,7 @@ function PrListView({
   onOpenArchivedThread: (threadId: string) => void;
 }) {
   const [isRefreshing, setIsRefreshing] = useState(false);
+  const [query, setQuery] = useState("");
   const { tab, team } = tabAndTeamFor(filter);
 
   const filterKey = JSON.stringify(filter);
@@ -626,10 +629,11 @@ function PrListView({
       .finally(() => setIsRefreshing(false));
   }, [repo, rpc, filter, refetch]);
 
-  const shownNumbers = useMemo(
-    () => new Set((data?.pullRequests ?? []).map((pr) => pr.number)),
-    [data],
+  const searchedPrs = useMemo(
+    () => searchPullRequests(data?.pullRequests ?? [], query),
+    [data, query],
   );
+  const shownNumbers = useMemo(() => new Set(searchedPrs.map((pr) => pr.number)), [searchedPrs]);
   const renderRow = (pr: PullRequestDto) => (
     <PrRow
       key={pr.number}
@@ -731,6 +735,21 @@ function PrListView({
         ) : null}
       </div>
 
+      <div className="relative">
+        <Icon
+          name="Search"
+          className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
+        />
+        <Input
+          type="search"
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+          placeholder="Search by title, number, author, branch, label or who was asked"
+          aria-label="Search pull requests"
+          className="h-8 pl-8 text-xs"
+        />
+      </div>
+
       {tab === "teams" && myTeams.length === 0 ? (
         <p className="text-xs text-muted-foreground">
           No teams found. `gh api /user/teams` needs the `read:org` scope — run{" "}
@@ -767,9 +786,16 @@ function PrListView({
                   : "This repo has no open pull requests from anyone else."
           }
         />
+      ) : searchedPrs.length === 0 ? (
+        <EmptyState
+          icon="Search"
+          title="No matches"
+          detail={`No pull request in this list matches "${query.trim()}".`}
+        />
       ) : (
         <div className="flex flex-col gap-2">
-          {arrangeList(data.pullRequests, data.stacks, data.stackmates).map((item) =>
+          {/* A pull request the search left out can still sit in a matching one's stack. */}
+          {arrangeList(searchedPrs, data.stacks, [...data.stackmates, ...data.pullRequests]).map((item) =>
             item.kind === "pr" ? (
               renderRow(item.pr)
             ) : (
