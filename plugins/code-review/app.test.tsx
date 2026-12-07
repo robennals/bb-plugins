@@ -296,6 +296,42 @@ describe("the pull request list", () => {
     slot.lifecycle.unmount();
   });
 
+  it("narrows the list to what the search matches, keeping a match's stack around it", async () => {
+    const bottom = { ...PR, number: 1, title: "Bottom change", reviewRequests: [] };
+    const middle = { ...PR, number: 2, title: "Middle change" };
+    const lone = { ...PR, number: 9, title: "Lone change" };
+    const app = await load();
+    const slot = renderSlot(
+      app.navPanels[0]!,
+      { subPath: "" },
+      {
+        rpc: rpc({
+          listPullRequests: () => ({
+            fetchedAt: "",
+            pullRequests: [lone, middle],
+            stacks: [[2, 1]],
+            stackmates: [bottom],
+          }),
+        }),
+      },
+    );
+    await slot.findByText("Lone change");
+    const search = slot.getByRole("searchbox", { name: "Search pull requests" });
+
+    fireEvent.change(search, { target: { value: "middle" } });
+    expect(slot.queryByText("Lone change")).toBeNull();
+    const stack = slot.getByRole("region", { name: "Stack of 2 pull requests: Bottom change" });
+    expect(stack.textContent).toContain("Middle change");
+
+    fireEvent.change(search, { target: { value: "#9" } });
+    expect(slot.getByText("Lone change")).toBeTruthy();
+    expect(slot.queryByRole("region", { name: /Stack of 2/ })).toBeNull();
+
+    fireEvent.change(search, { target: { value: "nonsense" } });
+    expect(slot.getByText('No pull request in this list matches "nonsense".')).toBeTruthy();
+    slot.lifecycle.unmount();
+  });
+
   it("asks for the direct-request filter first", async () => {
     const app = await load();
     const slot = renderSlot(app.navPanels[0]!, { subPath: "" }, { rpc: rpc() });
