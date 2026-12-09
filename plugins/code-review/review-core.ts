@@ -708,6 +708,8 @@ export interface PullRequest {
   headRefName: string;
   labels: string[];
   reviewRequests: ReviewRequest[];
+  /** Whether it is still open, or has been merged or closed without merging. */
+  state: PullRequestState;
   /**
    * Where GitHub's stacked pull requests feature puts this one: the stack's
    * number and this pull request's position in it, counting up from 1 at the
@@ -716,6 +718,8 @@ export interface PullRequest {
    */
   stack: StackEntry | null;
 }
+
+export type PullRequestState = "open" | "merged" | "closed";
 
 export interface StackEntry {
   number: number;
@@ -737,6 +741,7 @@ interface GhPullRequest {
   headRefName?: unknown;
   labels?: Array<{ name?: unknown }> | null;
   reviewRequests?: Array<Record<string, unknown>> | null;
+  state?: unknown;
 }
 
 /**
@@ -763,7 +768,14 @@ export const PR_JSON_FIELDS = [
   "headRefName",
   "labels",
   "reviewRequests",
+  "state",
 ].join(",");
+
+/** gh reports `OPEN`, `MERGED` or `CLOSED`; anything else is read as open. */
+function pullRequestState(value: unknown): PullRequestState {
+  const state = str(value).toUpperCase();
+  return state === "MERGED" ? "merged" : state === "CLOSED" ? "closed" : "open";
+}
 
 export function parsePullRequests(raw: string, repo: string): PullRequest[] {
   const parsed: unknown = JSON.parse(raw);
@@ -772,32 +784,47 @@ export function parsePullRequests(raw: string, repo: string): PullRequest[] {
   }
   return (parsed as GhPullRequest[])
     .filter((entry) => typeof entry?.number === "number")
-    .map((entry) => ({
-      repo,
-      number: entry.number as number,
-      title: str(entry.title),
-      author: str(entry.author?.login),
-      url: str(entry.url),
-      updatedAt: str(entry.updatedAt),
-      isDraft: entry.isDraft === true,
-      additions: typeof entry.additions === "number" ? entry.additions : 0,
-      deletions: typeof entry.deletions === "number" ? entry.deletions : 0,
-      changedFiles: typeof entry.changedFiles === "number" ? entry.changedFiles : 0,
-      headRefOid: str(entry.headRefOid),
-      baseRefName: str(entry.baseRefName),
-      headRefName: str(entry.headRefName),
-      labels: (entry.labels ?? []).map((label) => str(label?.name)).filter((n) => n !== ""),
-      reviewRequests: (entry.reviewRequests ?? []).map((request) => {
-        // gh emits `{__typename: "Team", name, slug}` for teams (slug is
-        // already "org/team") and `{__typename: "User", login}` for users.
-        const isTeam = str(request.__typename) === "Team";
-        return {
-          login: isTeam ? null : str(request.login) || null,
-          teamSlug: isTeam ? str(request.slug) || str(request.name) || null : null,
-        };
-      }),
-      stack: null,
-    }));
+    .map((entry) => toPullRequest(entry, repo));
+}
+
+/**
+ * One pull request from `gh pr view --json PR_JSON_FIELDS` — how a merged or
+ * closed one is read, since the open list leaves it out. Null when the
+ * response has no number.
+ */
+export function parsePullRequestView(raw: string, repo: string): PullRequest | null {
+  const entry = JSON.parse(raw) as GhPullRequest | null;
+  return typeof entry?.number === "number" ? toPullRequest(entry, repo) : null;
+}
+
+function toPullRequest(entry: GhPullRequest, repo: string): PullRequest {
+  return {
+    repo,
+    number: entry.number as number,
+    title: str(entry.title),
+    author: str(entry.author?.login),
+    url: str(entry.url),
+    updatedAt: str(entry.updatedAt),
+    isDraft: entry.isDraft === true,
+    additions: typeof entry.additions === "number" ? entry.additions : 0,
+    deletions: typeof entry.deletions === "number" ? entry.deletions : 0,
+    changedFiles: typeof entry.changedFiles === "number" ? entry.changedFiles : 0,
+    headRefOid: str(entry.headRefOid),
+    baseRefName: str(entry.baseRefName),
+    headRefName: str(entry.headRefName),
+    labels: (entry.labels ?? []).map((label) => str(label?.name)).filter((n) => n !== ""),
+    reviewRequests: (entry.reviewRequests ?? []).map((request) => {
+      // gh emits `{__typename: "Team", name, slug}` for teams (slug is
+      // already "org/team") and `{__typename: "User", login}` for users.
+      const isTeam = str(request.__typename) === "Team";
+      return {
+        login: isTeam ? null : str(request.login) || null,
+        teamSlug: isTeam ? str(request.slug) || str(request.name) || null : null,
+      };
+    }),
+    state: pullRequestState(entry.state),
+    stack: null,
+  };
 }
 
 // ---------------------------------------------------------------------------

@@ -16,6 +16,7 @@ import {
   groupIntoStacks,
   parseStackEntries,
   parsePullRequests,
+  parsePullRequestView,
   parseReport,
   parseRepoList,
   describeGitHubError,
@@ -47,6 +48,7 @@ function pr(overrides: Partial<PullRequest>): PullRequest {
     headRefName: "feature",
     labels: [],
     reviewRequests: [],
+    state: "open",
     stack: null,
     ...overrides,
   };
@@ -465,8 +467,36 @@ describe("parsePullRequests", () => {
     ]);
   });
 
+  it("reads gh's open, merged, and closed states", () => {
+    const states = parsePullRequests(
+      JSON.stringify([
+        { number: 1, state: "OPEN" },
+        { number: 2, state: "MERGED" },
+        { number: 3, state: "CLOSED" },
+        { number: 4 },
+      ]),
+      "acme/app",
+    ).map((pr) => pr.state);
+    expect(states).toEqual(["open", "merged", "closed", "open"]);
+  });
+
   it("skips entries with no number rather than throwing", () => {
     expect(parsePullRequests(JSON.stringify([{ title: "junk" }]), "acme/app")).toEqual([]);
+  });
+});
+
+describe("parsePullRequestView", () => {
+  it("reads the single object `gh pr view` returns", () => {
+    const pr = parsePullRequestView(
+      JSON.stringify({ number: 7, url: "https://github.com/acme/app/pull/7", state: "MERGED" }),
+      "acme/app",
+    );
+    expect(pr?.url).toBe("https://github.com/acme/app/pull/7");
+    expect(pr?.state).toBe("merged");
+  });
+
+  it("returns null for a response with no number", () => {
+    expect(parsePullRequestView(JSON.stringify({ title: "junk" }), "acme/app")).toBeNull();
   });
 });
 

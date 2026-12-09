@@ -952,6 +952,35 @@ function ReviewControls({
   );
 }
 
+/**
+ * Says plainly that a pull request is no longer open, so its issues are read
+ * as a record rather than as comments still worth posting. GitHub's own
+ * colours: purple for merged, red for closed.
+ */
+function FinishedBanner({ state }: { state: PullRequestDto["state"] }) {
+  if (state === "open") return null;
+  const merged = state === "merged";
+  return (
+    <div
+      role="status"
+      className={cn(
+        "flex items-center gap-2 rounded-md border px-3 py-2 text-xs",
+        merged
+          ? "border-purple-500/40 bg-purple-500/10 text-purple-700 dark:text-purple-300"
+          : "border-destructive/40 bg-destructive/10 text-destructive",
+      )}
+    >
+      <Icon name={merged ? "GitMerge" : "GitPullRequestClosed"} className="size-4 shrink-0" />
+      <span>
+        <span className="font-medium">
+          {merged ? "This pull request has been merged." : "This pull request was closed without merging."}
+        </span>{" "}
+        Comments posted now land on a finished pull request.
+      </span>
+    </div>
+  );
+}
+
 function PrFindingsView({
   rpc,
   repo,
@@ -1056,6 +1085,8 @@ function PrFindingsView({
           )}
         </div>
       </div>
+
+      {pr === null ? null : <FinishedBanner state={pr.state} />}
 
       <ReviewControls
         rpc={rpc}
