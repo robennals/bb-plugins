@@ -46,6 +46,7 @@ import {
   isRepoName,
   parseGithubRemote,
   parsePullRequests,
+  parsePullRequestView,
   parseStackEntries,
   groupIntoStacks,
   OPEN_PR_STACKS_QUERY,
@@ -111,6 +112,8 @@ const pullRequestSchema = z.object({
   headRefName: z.string(),
   labels: z.array(z.string()),
   reviewRequests: z.array(reviewRequestSchema),
+  /** A merged or closed one is still viewable, for a review started while it was open. */
+  state: z.enum(["open", "merged", "closed"]),
   /** Its place in a GitHub stack, counting up from 1 at the bottom. */
   stack: z.object({ number: z.number(), position: z.number() }).nullable(),
   /** Status of this plugin's review of the PR, if one has been started. */
@@ -1282,8 +1285,13 @@ export default async function plugin(bb: BbPluginApi, deps: PluginDependencies =
       | undefined;
     if (row === undefined) return null;
     try {
-      // A list stored before stacks were read has no `stack` on its rows.
-      const prs = (JSON.parse(row.prs) as PullRequest[]).map((pr) => ({ ...pr, stack: pr.stack ?? null }));
+      // A list stored before stacks or states were read lacks them on its
+      // rows. Every stored list came from `gh pr list --state open`.
+      const prs = (JSON.parse(row.prs) as PullRequest[]).map((pr) => ({
+        ...pr,
+        stack: pr.stack ?? null,
+        state: pr.state ?? "open",
+      }));
       return { prs, fetchedAt: row.fetched_at };
     } catch {
       return null;
@@ -1336,6 +1344,37 @@ export default async function plugin(bb: BbPluginApi, deps: PluginDependencies =
       bb.log.warn(`could not read the pull request stacks of ${repo}: ${String(error)}`);
       return new Map();
     }
+  }
+
+  /**
+   * Merged and closed pull requests, which the open list leaves out, read once
+   * per server process: a merged one never changes again, and a closed one
+   * that reopens is found in the open list first.
+   */
+  const finishedPullRequests = new Map<string, PullRequest | null>();
+
+  /** One pull request, from the open list or — once it has merged or closed — GitHub. */
+  async function findPullRequest(repo: string, number: number): Promise<PullRequest | null> {
+    const { prs } = await fetchPullRequests(repo);
+    const open = prs.find((candidate) => candidate.number === number);
+    if (open !== undefined) return open;
+    const key = reviewIdFor(repo, number);
+    if (finishedPullRequests.has(key)) return finishedPullRequests.get(key) ?? null;
+    let pr: PullRequest | null = null;
+    try {
+      pr = parsePullRequestView(
+        await gh(["pr", "view", String(number), "-R", repo, "--json", PR_JSON_FIELDS], 45_000),
+        repo,
+      );
+    } catch (error) {
+      // Without it the panel still shows the review, just not the PR's details.
+      bb.log.warn(`could not read ${repo}#${number}: ${String(error)}`);
+      return null;
+    }
+    // A PR the open list missed but GitHub calls open opened after the list
+    // was fetched, and may still change — so only finished ones are kept.
+    if (pr !== null && pr.state !== "open") finishedPullRequests.set(key, pr);
+    return pr;
   }
 
   async function filterContext(): Promise<FilterContext> {
@@ -2796,8 +2835,7 @@ interface ContextRow {
     async getPullRequest({ repo, number }) {
       requireRepo(repo);
       await checkAuth();
-      const { prs } = await fetchPullRequests(repo);
-      const pr = prs.find((candidate) => candidate.number === number) ?? null;
+      const pr = await findPullRequest(repo, number);
       const review = getReview(reviewIdFor(repo, number));
       const archivedThreadIds = await listArchivedThreadIds();
       return {
