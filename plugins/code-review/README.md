@@ -283,15 +283,19 @@ Each finding carries five things, deliberately kept apart:
 | Field | Purpose |
 | --- | --- |
 | `file`, `startLine`, `endLine`, `side` | Where the comment anchors. No line anchor still works — it posts as a general PR comment. |
-| `summary` | The gist, for the list view. |
+| `summary` | The gist, for the list view: what goes wrong, when, and how bad. |
 | `suggestedFix` | How the agent would fix it — for the reviewer, not the author. Empty when it has no concrete fix, which beats a padded one. |
 | `suggestedComment` | Posted to GitHub verbatim, unless you edit it first. The only field the author sees. |
 | `references` | The code that backs the finding up, each with a one-line note on what to look at. The panel shows it beside the issue. |
 
 The comment is the finding's only prose for the author — there is no write-up
-besides the fix — so it has to stand on its own: two or three sentences saying what is wrong and what you want
-answered, with a numbered path only where the reader could not follow the chain
-from the diff. Real symbol names are kept — they are precise and greppable —
+besides the fix — so it has to stand on its own, for a reader who may not know what the code is
+for. In three or four sentences it covers whichever of these apply: what the
+code does, what it was meant to do and the assumption that fails, what goes
+wrong, how likely that is, and how bad — then the question you want answered,
+with a numbered path only where the reader could not follow the chain from the
+diff. The severity combines the same two judgements, likelihood and impact, and
+the summary states both so the grade can be checked. Real symbol names are kept — they are precise and greppable —
 while unnamed abstractions ("the instance snapshot") are not. That style is
 written into `buildReviewPrompt`, so it travels with **every** review the
 plugin starts, on every repo, whatever `Review skills` is set to; it is

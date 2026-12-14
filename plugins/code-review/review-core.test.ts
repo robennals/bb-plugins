@@ -1056,8 +1056,24 @@ describe("the comment style the prompt asks for", () => {
   });
 
   it("asks for a short comment by default and a numbered path only when earned", () => {
-    expect(prompt).toContain("Default to two or three sentences");
+    expect(prompt).toContain("usually three or four sentences");
     expect(prompt).toContain("could not get there from the diff alone");
+  });
+
+  // The reviewer often did not write the code either, so the comment has to say
+  // what it is for, what breaks, and how much that matters.
+  it("asks the comment to explain the code, the failed assumption, likelihood, and impact", () => {
+    expect(prompt).toContain("What the code does");
+    expect(prompt).toContain("What it is meant to do");
+    expect(prompt).toContain("assumption it makes that does");
+    expect(prompt).toContain("How likely that is");
+    expect(prompt).toContain("How bad it is");
+    expect(prompt).toContain("that applies to");
+  });
+
+  it("grades severity from likelihood and impact, stated in the summary", () => {
+    expect(prompt).toContain("Grade it from how likely and how bad");
+    expect(prompt).toContain("`summary` states both");
   });
 
   it("keeps real symbol names while ruling out unnamed abstractions", () => {
