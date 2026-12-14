@@ -54,6 +54,7 @@ const PR: PullRequestDto = {
   postedFindings: 0,
   reviewThreadId: "thr_1",
   reviewThreadArchived: false,
+  state: "open",
   stack: null,
 };
 
@@ -445,6 +446,31 @@ describe("a PR's issue list", () => {
         }),
       });
     await slot.findByText("the thread gave up");
+    slot.lifecycle.unmount();
+  });
+
+  it("says a merged pull request has merged, and still links to it on GitHub", async () => {
+    const app = await load();
+    const slot = reviewTabWith(app, {
+      rpc: rpc({
+        getPullRequest: () => ({
+          pullRequest: { ...PR, state: "merged" },
+          review: REVIEW,
+          findings: [FINDING],
+          hasPendingReview: false,
+        }),
+      }),
+    });
+    await slot.findByText("This pull request has been merged.");
+    expect(slot.getByText("Open on GitHub").closest("a")?.getAttribute("href")).toBe(PR.url);
+    slot.lifecycle.unmount();
+  });
+
+  it("shows no banner while the pull request is open", async () => {
+    const app = await load();
+    const slot = reviewTab(app);
+    await slot.findByText("Off by one");
+    expect(slot.queryByRole("status")).toBeNull();
     slot.lifecycle.unmount();
   });
 });

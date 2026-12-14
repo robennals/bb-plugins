@@ -680,6 +680,36 @@ describe("getPullRequest", () => {
     expect(detail.review.status).toBe("reported");
     expect(detail.findings).toHaveLength(1);
   });
+
+  it("reads a merged PR from GitHub, since the open list leaves it out", async () => {
+    const host = await makeHost({
+      prs: [],
+      ghOverrides: { "pr view": JSON.stringify({ ...PR, state: "MERGED" }) },
+    });
+    const views = () =>
+      host.calls.filter((entry) => entry.args.join(" ").startsWith("pr view 7")).length;
+    const read = () =>
+      host.call<{ pullRequest: { url: string; state: string } | null }>("getPullRequest", {
+        repo: REPO,
+        number: 7,
+      });
+    const detail = await read();
+    expect(detail.pullRequest?.state).toBe("merged");
+    expect(detail.pullRequest?.url).toBe("https://github.com/acme/app/pull/7");
+    // A merged PR never changes again, so it is not refetched on every view.
+    const before = views();
+    await read();
+    expect(views()).toBe(before);
+  });
+
+  it("still shows the review when GitHub cannot find the PR", async () => {
+    const host = await makeHost({ prs: [], ghFailures: { "pr view": "no pull request found" } });
+    const detail = await host.call<{ pullRequest: unknown }>("getPullRequest", {
+      repo: REPO,
+      number: 7,
+    });
+    expect(detail.pullRequest).toBeNull();
+  });
 });
 
 describe("startReview", () => {
