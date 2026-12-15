@@ -201,7 +201,26 @@ describe("parseReport overview", () => {
       JSON.stringify({ overview: "o", findings: [], highlights: [{ title: "t" }] }),
     );
     expect(errors).toEqual([]);
-    expect(report).toEqual({ overview: "o", overviewDetails: "", findings: [] });
+    expect(report).toEqual({
+      purpose: "",
+      purposeDetails: "",
+      overview: "o",
+      overviewDetails: "",
+      findings: [],
+    });
+  });
+
+  it("keeps both parts of the purpose as written", () => {
+    const { report, errors } = parseReport(
+      JSON.stringify({
+        purpose: "- **Sessions never expired.**",
+        purposeDetails: "- **What goes wrong.**\n  1. A token is copied.",
+        findings: [],
+      }),
+    );
+    expect(errors).toEqual([]);
+    expect(report?.purpose).toBe("- **Sessions never expired.**");
+    expect(report?.purposeDetails).toBe("- **What goes wrong.**\n  1. A token is copied.");
   });
 });
 
@@ -232,6 +251,18 @@ describe("buildReviewPrompt", () => {
     expect(prompt).toContain("`rob-review` skill");
     expect(prompt).toContain(
       "bb code-review submit --review acme/app#7 --file .bb/code-review/acme-app-7.json",
+    );
+  });
+
+  it("asks for a plain-English purpose, ahead of the overview, that calls out doubtful value", () => {
+    const prompt = buildReviewPrompt(base);
+    expect(prompt).toContain("## Write the purpose");
+    expect(prompt).toContain('"purpose"');
+    expect(prompt).toContain('"purposeDetails"');
+    expect(prompt).toContain("Do not just restate the PR description");
+    expect(prompt).toContain("**Doubtful value.**");
+    expect(prompt.indexOf("## Write the purpose")).toBeLessThan(
+      prompt.indexOf("## Write the overview"),
     );
   });
 

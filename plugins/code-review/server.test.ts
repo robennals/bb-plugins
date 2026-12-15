@@ -974,6 +974,46 @@ describe("the overview", () => {
   });
 });
 
+describe("the purpose", () => {
+  const reviewOf = async (host: Host) =>
+    (
+      await host.call<{ review: ReviewDto | null }>("getPullRequest", {
+        repo: REPO,
+        number: 7,
+      })
+    ).review;
+
+  const withPurpose = (purpose: string, purposeDetails: string) =>
+    JSON.stringify({ purpose, purposeDetails, overview: "o", findings: [FINDING] });
+
+  it("serves both parts with the review, as the agent wrote them", async () => {
+    const host = await makeHost({
+      files: { "/w/f.json": withPurpose("- **Sessions never expired.**", "- **In full.**") },
+    });
+    await runReview(host);
+    const review = await reviewOf(host);
+    expect(review?.purpose).toBe("- **Sessions never expired.**");
+    expect(review?.purposeDetails).toBe("- **In full.**");
+  });
+
+  it("clears both as soon as a re-run starts, so stale ones are not shown", async () => {
+    const host = await makeHost({ files: { "/w/f.json": withPurpose("brief", "full") } });
+    await runReview(host);
+    await host.call("startReview", { repo: REPO, number: 7 });
+    const review = await reviewOf(host);
+    expect(review?.purpose).toBe("");
+    expect(review?.purposeDetails).toBe("");
+  });
+
+  it("warns, without failing, when the report has none", async () => {
+    const host = await makeHost({ files: { "/w/f.json": report([FINDING]) } });
+    await host.call("startReview", { repo: REPO, number: 7 });
+    const result = await host.submit();
+    expect(result.exitCode).toBe(0);
+    expect(result.stdout).toContain('Warning: no "purpose"');
+  });
+});
+
 describe("re-running a review", () => {
   // The repo's file list used to be cached per review, so a re-run on a newer
   // head checked paths against the first run's commit and rejected every file
