@@ -19,9 +19,15 @@ yourself — one comment at a time, edited how you want it.
    straight to the review's thread and spends nothing; a **Code review** tab
    opens beside the thread, and **Re-run review** inside it asks for a fresh
    pass.
-3. **Read the overview, then skim the issues.** The tab opens with an
-   **Overview**: three to five bold-led bullets on what the pull request does
-   and how. Click it for the details — the same points, each with the small
+3. **Read the purpose and overview, then skim the issues.** The tab opens
+   with a **Purpose**: two to four bold-led bullets, in plain English, on the
+   problem the pull request solves and its broad approach — worked out from
+   the code, since PR descriptions are often unclear — written for someone who
+   does not know the code well. If the change does not look useful, it says so
+   under **Doubtful value**. Click it for the longer story: how things work
+   today, a concrete case of the problem, why it matters, and the alternative
+   the approach was chosen over. Below it comes the **Overview**: three to
+   five bold-led bullets on what the pull request does in the code and how. Click it for the details — the same points, each with the small
    piece of code that makes it, plus how things worked before and whether this
    is the usual way to do it. It is never posted, and it is not where problems
    go. Under it, the issues are a plain list: severity, title, and a
@@ -302,7 +308,14 @@ Context goes in `references`, not prose: a place in the repository and one line
 on what to look at there. The panel puts that code on screen beside the issue,
 which is both cheaper to write and more use than a paragraph describing it.
 
-Alongside `findings`, the file carries the overview, which explains the change
+Alongside `findings`, the file carries the purpose: `purpose`, two to four
+plain-English bullets on the problem the PR solves and its approach, and
+`purposeDetails`, the same story at more length for a reader new to the code.
+It is the one part of the write-up allowed a judgment — a **Doubtful value**
+bullet when the change does not look useful. A report without a purpose still
+imports; `submit` warns.
+
+It also carries the overview, which explains the change
 rather than judging it, as Markdown bullets that each open with a bold clause:
 `overview`, the condensed version always on screen, and `overviewDetails`, the
 same points each followed by a small code snippet captioned with its

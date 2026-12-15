@@ -83,16 +83,41 @@ Each finding has these parts, and they are not interchangeable:
   numbers only when commenting on a deleted line. A finding with no line
   anchors still works — it posts as a general PR comment instead.
 
+## The purpose
+
+Beside `findings`, the file has the purpose: Markdown the reviewer reads
+first, and never posted — why the pull request exists, explained so that
+someone who does not know this code well understands why the work is needed
+and what it does about it. Do not just restate the PR description, which is
+often vague or out of date: work the story out from the code, description,
+commits, linked issues and discussion, and go by the code where they disagree.
+Explain project-specific terms on first use; no code blocks.
+
+- **`purpose`** — the condensed version, always on screen. Two to four
+  bold-led bullets of a line or two: first the problem (what goes wrong or is
+  missing today, and for whom), then the broad approach.
+- **`purposeDetails`** — opens when the reviewer clicks the purpose. The same
+  story at more length: how things work today, a concrete case of the problem
+  as a short list of steps, why it matters, the approach and the main
+  alternative it was chosen over, and anything left for later. Keep it to a
+  screenful.
+
+If the change does not look useful — the problem does not seem to happen, the
+approach does not solve it, it duplicates existing code, or you cannot tell
+what it is for — say so plainly in a bullet led by **Doubtful value.** This is
+the one judgment the purpose carries; do not add a bullet saying a clearly
+worthwhile change is worthwhile.
+
 ## The overview
 
-Beside `findings`, the file has the overview: Markdown the reviewer reads
-before any issue, and never posted — the clearest possible account of what
-the pull request does and how. Both parts are bullets that open with a short
+The file also has the overview, read after the purpose and before any issue,
+and never posted — the clearest possible account of what the pull request
+does in the code, and how. The purpose has already said why. Both parts are bullets that open with a short
 **bold clause** stating the point, then the detail; no paragraphs.
 
 - **`overview`** — the condensed version, always on screen. Three to five
-  bullets of a line or two: first what the change does for a user or caller,
-  then how. Inline code for a key name is fine; code blocks are not.
+  bullets of a line or two: first what the change does in the code, then
+  how. Inline code for a key name is fine; code blocks are not.
 - **`overviewDetails`** — opens when the reviewer clicks the overview. The
   same points in the same order, each followed by a small snippet copied from
   the checkout (usually three to eight lines, never more than about twelve),
@@ -108,7 +133,7 @@ overview should read like one.
 Report only what you verified against the code. A finding you cannot point at
 a specific file and line for is not worth the user's time to triage. If you
 find nothing, submit a file with an empty `findings` array — that is a
-meaningful result, not a failure — and still write the overview.
+meaningful result, not a failure — and still write the purpose and overview.
 
 ## Paths must be full and real
 

@@ -64,6 +64,8 @@ const REVIEW: ReviewDto = {
   number: 7,
   title: "Add a thing",
   status: "reported",
+  purpose: "",
+  purposeDetails: "",
   overview: "",
   overviewDetails: "",
   error: null,
@@ -1468,6 +1470,62 @@ describe("the overview on the review tab", () => {
     const slot = reviewTab(app);
     await slot.findByText("Off by one");
     expect(slot.queryByText("Overview")).toBeNull();
+    slot.lifecycle.unmount();
+  });
+});
+
+describe("the purpose on the review tab", () => {
+  const withSummary = (review: Partial<typeof REVIEW>) => ({
+    getPullRequest: () => ({
+      pullRequest: PR,
+      review: { ...REVIEW, ...review },
+      findings: [FINDING],
+      hasPendingReview: false,
+    }),
+  });
+
+  it("comes first, above the overview and the issues", async () => {
+    const app = await load();
+    const slot = reviewTab(
+      app,
+      withSummary({ purpose: "- **Sessions never expired.**", overview: "- **Retries move.**" }),
+    );
+    const purpose = await slot.findByText("- **Sessions never expired.**");
+    const overview = await slot.findByText("- **Retries move.**");
+    const issue = await slot.findByText("Off by one");
+    expect(purpose.compareDocumentPosition(overview) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(overview.compareDocumentPosition(issue) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(slot.queryByLabelText("Open the purpose's details")).toBeNull();
+    slot.lifecycle.unmount();
+  });
+
+  it("opens its own details, not the overview's, and goes back", async () => {
+    const app = await load();
+    const slot = reviewTab(
+      app,
+      withSummary({
+        purpose: "- **Brief purpose.**",
+        purposeDetails: "- **Purpose in full.**",
+        overview: "- **Brief overview.**",
+        overviewDetails: "- **Overview in full.**",
+      }),
+    );
+    fireEvent.click(await slot.findByLabelText("Open the purpose's details"));
+    await slot.findByText("- **Purpose in full.**");
+    expect(slot.getByText("Purpose")).toBeTruthy();
+    expect(slot.queryByText("- **Overview in full.**")).toBeNull();
+    expect(slot.queryByText("Off by one")).toBeNull();
+
+    fireEvent.click(slot.getByText("All issues"));
+    await slot.findByText("Off by one");
+    slot.lifecycle.unmount();
+  });
+
+  it("has no section at all when the review wrote none", async () => {
+    const app = await load();
+    const slot = reviewTab(app);
+    await slot.findByText("Off by one");
+    expect(slot.queryByText("Purpose")).toBeNull();
     slot.lifecycle.unmount();
   });
 });

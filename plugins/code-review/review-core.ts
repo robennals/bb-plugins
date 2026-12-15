@@ -51,6 +51,13 @@ export type Finding = z.infer<typeof findingSchema>;
 
 export const reportSchema = z.object({
   /**
+   * Markdown for the reviewer, never posted: in plain words, the problem the
+   * pull request solves and its broad approach. Empty when the agent wrote none.
+   */
+  purpose: z.string().trim(),
+  /** The same story at more length, for a reader new to this code. */
+  purposeDetails: z.string().trim(),
+  /**
    * Markdown for the reviewer, never posted: the change at a glance, as a few
    * bold-led bullets. Empty when the agent wrote none.
    */
@@ -203,6 +210,8 @@ export function parseReport(raw: string): ParsedReport {
   return {
     // `summary` is what a report written before overviews existed called it.
     report: {
+      purpose: str(envelope.purpose),
+      purposeDetails: str(envelope.purposeDetails),
       overview: str(envelope.overview ?? envelope.summary),
       overviewDetails: str(envelope.overviewDetails),
       findings,
@@ -213,6 +222,8 @@ export function parseReport(raw: string): ParsedReport {
 
 /** The schema text embedded in the prompt and printed by `bb code-review schema`. */
 export const FINDINGS_SCHEMA_TEXT = `{
+  "purpose": "Markdown: 2-4 bold-led bullets, the problem this PR solves and its approach, in plain words. See below.",
+  "purposeDetails": "Markdown: the same story at more length, for a reader new to this code. See below.",
   "overview": "Markdown: 3-5 bold-led bullets, the change at a glance. See below.",
   "overviewDetails": "Markdown: the same points in full, each with a small code snippet. See below.",
   "findings": [
@@ -387,15 +398,71 @@ export function buildReviewPrompt(args: ReviewPromptArgs): string {
     "`path:line` you cite in your prose, the overview included. Submitting is rejected if a path is not a real file",
     "in the repository, so use `bb code-review files` or the diff to check one you are unsure of.",
     "",
+    "## Write the purpose",
+    "",
+    "The purpose is for the reviewer, and is never posted. It is the very first thing they",
+    "read: why this pull request exists — the problem it solves and the broad approach it",
+    "takes — explained so that someone who does not know this code well still understands",
+    "why the work is needed and what it does about it.",
+    "",
+    "Do not just restate the PR description: descriptions are often vague, written for",
+    "people who already know the context, or out of date with the code. Work the story out",
+    "from the code itself, the description, the commits, linked issues and the discussion,",
+    "and where they disagree, go by the code. Explain any term specific to this project",
+    "the first time you use it. Plain English, no jargon, no code blocks.",
+    "",
+    "Both parts are Markdown bullets that open with a short **bold clause**.",
+    "",
+    "`purpose` is the condensed version, always on screen: two to four bullets, one or two",
+    "lines each. The first says the problem — what goes wrong or is missing today, and for",
+    "whom. The next says the approach, in broad strokes rather than code.",
+    "",
+    "If the change does not look useful — the problem it fixes does not seem to happen, the",
+    "approach does not actually solve it, it duplicates something the code already does, or",
+    "you cannot tell what it is for — say so plainly in a bullet led by **Doubtful value.**",
+    "and say why. Do not soften this; it is the one judgment the purpose carries. When the",
+    "change is clearly worthwhile, do not add a bullet saying so.",
+    "",
+    "`purposeDetails` opens when the reviewer clicks the purpose. Tell the same story at more",
+    "length: how things work today, in terms a newcomer can follow; a concrete case of the",
+    "problem, as a short list of the steps that lead to it; why it matters; the approach",
+    "and the main alternative it was chosen over, when there is one; and anything this",
+    "change deliberately leaves for later. Keep it to a screenful.",
+    "",
+    "For example, `purpose`:",
+    "",
+    "```markdown",
+    "- **Signed-in sessions never expired.** Anyone holding a copied login token stayed",
+    "  signed in for good, even after the user stopped using the app.",
+    "- **The server now times out idle sessions**, instead of trusting the browser to",
+    "  forget them.",
+    "```",
+    "",
+    "and `purposeDetails`:",
+    "",
+    "```markdown",
+    "- **How sign-in works today.** Signing in gives the browser a token, and every request",
+    "  sends it back. The token's lifetime is set only in the browser's cookie.",
+    "- **What goes wrong.**",
+    "  1. A user signs in on a shared computer and walks away without signing out.",
+    "  2. Someone copies the token out of the browser.",
+    "  3. That token keeps working indefinitely, because the server never checks its age.",
+    "- **Why it matters.** A leaked token is a permanent account takeover.",
+    "- **The approach.** The server records when each session was last used and refuses",
+    "  sessions idle too long. The alternative, short fixed lifetimes, would sign active",
+    "  users out mid-task.",
+    "```",
+    "",
     "## Write the overview",
     "",
-    "The overview is for the reviewer, and is never posted. It is the first thing they read,",
-    "before any issue: the clearest possible account of what this pull request does and how.",
+    "The overview is for the reviewer, and is never posted. They read it after the purpose,",
+    "before any issue: the clearest possible account of what this pull request does in the",
+    "code, and how. The purpose has already said why, so do not repeat it here.",
     "It comes in two parts, both Markdown, and both made of bullets that open with a short",
     "**bold clause** saying the point, followed by the detail. No paragraphs of prose.",
     "",
     "`overview` is the condensed version, always on screen: three to five bullets, one or two",
-    "lines each. The first says what the change does for a user or caller; the rest say how.",
+    "lines each. The first says what the change does in the code; the rest say how.",
     "Inline code (`like this`) for the one name that matters is fine; code blocks are not.",
     "",
     "`overviewDetails` opens when the reviewer clicks the overview. Take the same points in",
@@ -478,7 +545,7 @@ export function buildReviewPrompt(args: ReviewPromptArgs): string {
     "  reviewed and posted by hand from the Code Review panel.",
     "- Do NOT modify the PR, push commits, or edit files in the checkout.",
     "- If you find nothing, still submit a file with an empty `findings` array — and still",
-    "  write the overview, which is worth having on a clean change too.",
+    "  write the purpose and the overview, which are worth having on a clean change too.",
   ]
     // Only the conditional lines above are dropped; the literal blank strings
     // are the paragraph breaks that make this render as Markdown.

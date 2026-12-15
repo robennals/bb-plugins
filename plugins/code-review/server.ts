@@ -227,6 +227,11 @@ const reviewSchema = z.object({
   number: z.number(),
   title: z.string(),
   status: z.enum(["queued", "running", "reported", "failed"]),
+  /** In plain words, the problem the PR solves and its approach; empty until
+   *  the agent reports. */
+  purpose: z.string(),
+  /** The same story at more length; shown when the purpose is opened. */
+  purposeDetails: z.string(),
   /** The change at a glance, as Markdown bullets; empty until the agent reports. */
   overview: z.string(),
   /** The same points in full, with code; shown when the overview is opened. */
@@ -576,6 +581,8 @@ interface ReviewRow {
   status: string;
   summary: string;
   overview_details: string;
+  purpose: string;
+  purpose_details: string;
   error: string | null;
   thread_id: string | null;
   /** 1 when GitHub was asking the viewer for this review when it started. */
@@ -651,6 +658,8 @@ function toReviewDto(row: ReviewRow): ReviewDto {
     // A row whose status the current build no longer knows is shown as failed
     // rather than crashing the panel's output validation.
     status: isReviewStatus(row.status) ? row.status : "failed",
+    purpose: row.purpose,
+    purposeDetails: row.purpose_details,
     // The column predates overviews, when it held a one-paragraph summary.
     overview: row.summary,
     overviewDetails: row.overview_details,
@@ -948,6 +957,8 @@ export default async function plugin(bb: BbPluginApi, deps: PluginDependencies =
   // overview. Nothing in it was ever acted on, so it goes without a trace.
   db.exec(`DROP TABLE IF EXISTS highlights`);
   ensureColumn("reviews", "overview_details", `TEXT NOT NULL DEFAULT ''`);
+  ensureColumn("reviews", "purpose", `TEXT NOT NULL DEFAULT ''`);
+  ensureColumn("reviews", "purpose_details", `TEXT NOT NULL DEFAULT ''`);
 
   function getReview(reviewId: string): ReviewRow | null {
     return (db.prepare(`SELECT * FROM reviews WHERE id = ?`).get(reviewId) as
@@ -1620,7 +1631,8 @@ interface ContextRow {
        VALUES (@id, @repo, @number, @title, 'queued', '', NULL, NULL, @findings_path,
                @skills, @created_at, @updated_at, @awaited_me, NULL)
        ON CONFLICT(id) DO UPDATE SET
-         title = @title, status = 'queued', summary = '', overview_details = '', error = NULL, thread_id = NULL,
+         title = @title, status = 'queued', summary = '', overview_details = '',
+         purpose = '', purpose_details = '', error = NULL, thread_id = NULL,
          findings_path = @findings_path, skills = @skills, updated_at = @updated_at,
          awaited_me_at_start = @awaited_me, thread_archived_at = NULL`,
     ).run({
@@ -1824,7 +1836,7 @@ interface ContextRow {
   }
 
   function importFindings(reviewId: string, report: Report): number {
-    const { findings, overview, overviewDetails } = report;
+    const { findings, purpose, purposeDetails, overview, overviewDetails } = report;
     const existingPosted = db
       .prepare(`SELECT COUNT(*) AS n FROM findings WHERE review_id = ? AND state != 'open'`)
       .get(reviewId) as { n: number };
@@ -1847,6 +1859,8 @@ interface ContextRow {
       status: "reported",
       summary: overview,
       overview_details: overviewDetails,
+      purpose,
+      purpose_details: purposeDetails,
       error: null,
     });
     announce();
@@ -3177,6 +3191,9 @@ interface ContextRow {
           const count = importFindings(reviewId, report);
           const lines = [
             `Submitted ${count} finding${count === 1 ? "" : "s"} for ${reviewId}.`,
+            ...(report.purpose === ""
+              ? ['Warning: no "purpose" — the panel cannot say what problem the PR solves.']
+              : []),
             ...(report.overview === ""
               ? ['Warning: no "overview" — the panel has nothing to show above the issues.']
               : []),

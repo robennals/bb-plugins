@@ -869,16 +869,43 @@ function QuestionsBadge({ questions }: { questions: QuestionDto[] }) {
   );
 }
 
+/** The two write-ups the review opens with, each condensed with details. */
+type ReviewIntroPart = "purpose" | "overview";
+
+const INTRO_PART_TITLES: Record<ReviewIntroPart, string> = {
+  purpose: "Purpose",
+  overview: "Overview",
+};
+
+/** The condensed and full text of one intro part, from the review. */
+function introPartText(
+  review: ReviewDto | null | undefined,
+  part: ReviewIntroPart,
+): { brief: string; details: string } {
+  if (review == null) return { brief: "", details: "" };
+  return part === "purpose"
+    ? { brief: review.purpose, details: review.purposeDetails }
+    : { brief: review.overview, details: review.overviewDetails };
+}
+
 /**
- * The change at a glance. When the review wrote the details too, the whole
- * card opens them. It is a clickable region rather than a button because the
- * Markdown inside can hold links and code.
+ * The condensed form of an intro part. When the review wrote the details
+ * too, the whole card opens them. It is a clickable region rather than a
+ * button because the Markdown inside can hold links and code.
  */
-function OverviewCard({ overview, onOpen }: { overview: string; onOpen: (() => void) | null }) {
+function IntroPartCard({
+  part,
+  brief,
+  onOpen,
+}: {
+  part: ReviewIntroPart;
+  brief: string;
+  onOpen: (() => void) | null;
+}) {
   if (onOpen === null) {
     return (
       <div className="rounded-lg border border-border bg-card p-3">
-        <Markdown content={overview} />
+        <Markdown content={brief} />
       </div>
     );
   }
@@ -886,7 +913,7 @@ function OverviewCard({ overview, onOpen }: { overview: string; onOpen: (() => v
     <div
       role="button"
       tabIndex={0}
-      aria-label="Open the overview's details"
+      aria-label={`Open the ${part}'s details`}
       onClick={onOpen}
       onKeyDown={(event) => {
         if (event.key === "Enter" || event.key === " ") {
@@ -896,7 +923,7 @@ function OverviewCard({ overview, onOpen }: { overview: string; onOpen: (() => v
       }}
       className="flex cursor-pointer flex-col gap-2 rounded-lg border border-border bg-card p-3 text-left transition-colors hover:bg-accent/50"
     >
-      <Markdown content={overview} />
+      <Markdown content={brief} />
       <span className="flex items-center gap-1 self-end text-xs text-muted-foreground">
         Details
         <Icon name="ChevronRight" className="size-3.5" />
@@ -987,14 +1014,14 @@ function PrFindingsView({
   number,
   skills,
   onOpenFinding,
-  onOpenOverview,
+  onOpenIntroPart,
 }: {
   rpc: Rpc;
   repo: string;
   number: number;
   skills: string[];
   onOpenFinding: (findingId: string) => void;
-  onOpenOverview: () => void;
+  onOpenIntroPart: (part: ReviewIntroPart) => void;
 }) {
   const { data, error, isLoading } = useLiveQuery(
     () => rpc.call("getPullRequest", { repo, number }),
@@ -1026,7 +1053,6 @@ function PrFindingsView({
     );
   }
   const pr = data?.pullRequest ?? null;
-  const overview = data?.review?.overview ?? "";
   const isEmpty =
     grouped.open.length === 0 && grouped.posted.length === 0 && grouped.dismissed.length === 0;
 
@@ -1096,16 +1122,20 @@ function PrFindingsView({
         skills={data?.review?.skills ?? skills}
       />
 
-      {/* What the change does comes before what is wrong with it: it is what
-          the issues below are read against. */}
-      {overview === "" ? null : (
-        <Section title="Overview">
-          <OverviewCard
-            overview={overview}
-            onOpen={(data?.review?.overviewDetails ?? "") === "" ? null : onOpenOverview}
-          />
-        </Section>
-      )}
+      {/* Why the change exists, then what it does, come before what is wrong
+          with it: they are what the issues below are read against. */}
+      {(["purpose", "overview"] as const).map((part) => {
+        const { brief, details } = introPartText(data?.review, part);
+        return brief === "" ? null : (
+          <Section key={part} title={INTRO_PART_TITLES[part]}>
+            <IntroPartCard
+              part={part}
+              brief={brief}
+              onOpen={details === "" ? null : () => onOpenIntroPart(part)}
+            />
+          </Section>
+        );
+      })}
 
       {isEmpty ? (
         <EmptyState
@@ -1941,7 +1971,7 @@ function ReviewTab({ threadId }: { threadId: string }) {
   const review = useLiveQuery(() => rpc.call("getReviewForThread", { threadId }), [rpc, threadId]);
   const subject = review.data;
   const [openFindingId, setOpenFindingId] = useState<string | null>(null);
-  const [isOverviewOpen, setIsOverviewOpen] = useState(false);
+  const [openIntroPart, setOpenIntroPart] = useState<ReviewIntroPart | null>(null);
   const status = useLiveQuery(() => rpc.call("status"), [rpc]);
 
   useEffect(() => {
@@ -1970,13 +2000,14 @@ function ReviewTab({ threadId }: { threadId: string }) {
       />
     );
   }
-  if (isOverviewOpen) {
+  if (openIntroPart !== null) {
     return (
-      <OverviewDetailsView
+      <IntroPartDetailsView
         rpc={rpc}
         repo={subject.repo}
         number={subject.number}
-        onBack={() => setIsOverviewOpen(false)}
+        part={openIntroPart}
+        onBack={() => setOpenIntroPart(null)}
       />
     );
   }
@@ -1987,7 +2018,7 @@ function ReviewTab({ threadId }: { threadId: string }) {
       number={subject.number}
       skills={status.data?.skills ?? []}
       onOpenFinding={setOpenFindingId}
-      onOpenOverview={() => setIsOverviewOpen(true)}
+      onOpenIntroPart={setOpenIntroPart}
     />
   );
 }
@@ -2036,23 +2067,26 @@ function ReviewThreadHeaderAction({ threadId }: { threadId: string }) {
   );
 }
 
-/** The overview in full: each point with the code that makes it. */
-function OverviewDetailsView({
+/** An intro part in full: the purpose's longer story, or each overview
+ *  point with the code that makes it. */
+function IntroPartDetailsView({
   rpc,
   repo,
   number,
+  part,
   onBack,
 }: {
   rpc: Rpc;
   repo: string;
   number: number;
+  part: ReviewIntroPart;
   onBack: () => void;
 }) {
   const { data, isLoading } = useLiveQuery(
     () => rpc.call("getPullRequest", { repo, number }),
     [rpc, repo, number],
   );
-  const details = data?.review?.overviewDetails ?? "";
+  const { details } = introPartText(data?.review, part);
   return (
     <div className="flex flex-col gap-4">
       <BackButton onBack={onBack} label="All issues" />
@@ -2061,11 +2095,11 @@ function OverviewDetailsView({
       ) : details === "" ? (
         <EmptyState
           icon="FileText"
-          title="No details for this overview"
+          title={`No details for this ${part}`}
           detail="It was probably replaced by a re-run of the review."
         />
       ) : (
-        <Section title="Overview">
+        <Section title={INTRO_PART_TITLES[part]}>
           <div className="rounded-lg border border-border bg-card p-3">
             <Markdown content={details} />
           </div>
